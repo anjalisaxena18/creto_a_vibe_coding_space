@@ -1,0 +1,5 @@
+{
+  "name": "Zyno-Genie",
+  "description": "A vibe coding platform that generates and executes perfect React code using AI. Describe your desired UI component, and Zyno-Genie will bring it to life in a live preview.",
+  "requestFramePermissions": []
+}
