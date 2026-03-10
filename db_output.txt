@@ -1,0 +1,71 @@
+project columns: ['updated_at', 'mock_data', 'copy_data', 'seo_report', 'images_to_generate', 'total_tokens', 'token_usage', 'created_at', 'files', 'dependency_graph', 'design_tokens', 'user_intent', 'description', 'framework', 'status', 'plan_summary', 'id', 'reasoning']
+
+=== Project 1 ===
+  updated_at: 5398a47c-0ee3-4636-9489-b2251e58ca7f
+  mock_data: helloooo how are you?
+  copy_data: 
+  seo_report: react
+  images_to_generate: completed
+  total_tokens: None
+  token_usage: {}...
+  created_at: The diagnostic report indicates the src/ directory structure needs to be established. While files exist in the provided codebase, I'm ensuring all critical entry points and core files are properly created and connected. The ShopyShop Myntra clone is already well-structured with pages for Men, Women,...
+  files: Build ShopyShop - a premium Myntra-inspired fashion e-commerce SPA with 6 routes, rich product catalog, cart/wishlist functionality, and polished animations.
+  dependency_graph: {"primary_colors": ["#FF3F6C", "#535766", "#FFC0CB", "#0a0a0a"], "typography": ["Inter", "Outfit"]}...
+  design_tokens: {}...
+  user_intent: {"reasoning": "ShopyShop's brand voice is energetic, fashion-forward, and trustworthy. The content strategy focuses on highlighting the curated selection of products, ease of navigation, and delightful user experience. Each page is designed to immerse the user in a world of style and discovery, enco...
+  description: {}...
+  framework: [{'path': 'public/assets/hero-banner.jpg', 'prompt': 'A high-fashion editorial banner, diverse models in trendy streetwear, vibrant pink and coral lighting, clean minimalist composition, e-commerce hero image', 'url': 'https://images.unsplash.com/photo-1686264098464-84f19b2cbd4f?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8aGlnaCUyMGZhc2hpb24lMjBlZGl0b3JpYWwlMjBkaXZlcnNlJTIwbW9kZWxzJTIwc3RyZWV0d2VhciUyMHBpbmslMjBjb3JhbCUyMGxpZ2h0aW5nJTIwbWluaW1hbGlzdCUyMHByb2Zlc3Npb25hbCUyMHBob3RvZ3JhcGh5fGVufDB8fHx8MTc3MjAxMDI4MXww&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/hero-banner.jpg', 'data_uri': None}, {'path': 'public/assets/men-fashion.jpg', 'prompt': 'Stylish male model in casual smart outfit, neutral background, fashion photography', 'url': 'https://images.unsplash.com/photo-1662011966875-e4678fe1f7c3?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8c3R5bGlzaCUyMG1hbGUlMjBtb2RlbCUyMGNhc3VhbCUyMHNtYXJ0JTIwb3V0Zml0JTIwbmV1dHJhbCUyMGJhY2tncm91bmQlMjBmYXNoaW9uJTIwcGhvdG9ncmFwaHl8ZW58MHx8fHwxNzcyMDEwMjgzfDA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/men-fashion.jpg', 'data_uri': None}, {'path': 'public/assets/women-fashion.jpg', 'prompt': 'Elegant female model in contemporary fashion, soft lighting, editorial style', 'url': 'https://images.unsplash.com/photo-1761429944550-d49d30aee450?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8ZWxlZ2FudCUyMGZlbWFsZSUyMG1vZGVsJTIwY29udGVtcG9yYXJ5JTIwZmFzaGlvbiUyMHNvZnQlMjBsaWdodGluZyUyMGVkaXRvcmlhbCUyMHN0eWxlfGVufDB8fHx8MTc3MjAxMDI4NHww&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/women-fashion.jpg', 'data_uri': None}, {'path': 'public/assets/kids-fashion.jpg', 'prompt': 'Happy kids in colorful trendy clothing, playful fashion photography', 'url': 'https://images.unsplash.com/photo-1656424692994-736ccef90d8e?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8aGFwcHklMjBraWRzJTIwY29sb3JmdWwlMjB0cmVuZHklMjBjbG90aGluZyUyMHBsYXlmdWwlMjBmYXNoaW9uJTIwcGhvdG9ncmFwaHl8ZW58MHx8fHwxNzcyMDEwMjg2fDA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/kids-fashion.jpg', 'data_uri': None}, {'path': 'public/assets/products/men-1.jpg', 'prompt': 'Navy blue slim fit blazer on white background, product photography', 'url': 'https://images.unsplash.com/photo-1646070722766-87262ff15861?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8bmF2eSUyMGJsdWUlMjBzbGltJTIwZml0JTIwYmxhemVyJTIwd2hpdGUlMjBiYWNrZ3JvdW5kJTIwcHJvZHVjdCUyMHBob3RvZ3JhcGh5fGVufDB8fHx8MTc3MjAxMDI4N3ww&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/men-1.jpg', 'data_uri': None}, {'path': 'public/assets/products/men-2.jpg', 'prompt': 'Casual white t-shirt for men, clean product shot', 'url': 'https://images.unsplash.com/photo-1564316800929-be17a69d6966?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8Y2FzdWFsJTIwd2hpdGUlMjB0LXNoaXJ0JTIwbWVuJTIwY2xlYW4lMjBwcm9kdWN0JTIwc2hvdHxlbnwwfHx8fDE3NzIwMTAyODl8MA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/men-2.jpg', 'data_uri': None}, {'path': 'public/assets/products/men-3.jpg', 'prompt': 'Dark denim jeans for men, product photography', 'url': 'https://images.unsplash.com/photo-1732551146857-6e12616efb27?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8ZGFyayUyMGRlbmltJTIwamVhbnMlMjBtZW4lMjBwcm9kdWN0JTIwcGhvdG9ncmFwaHl8ZW58MHx8fHwxNzcyMDEwMjkwfDA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/men-3.jpg', 'data_uri': None}, {'path': 'public/assets/products/men-4.jpg', 'prompt': "Men's casual printed shirt, summer fashion", 'url': 'https://images.unsplash.com/photo-1717724162644-75f624f413ca?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8bWVuJTIwY2FzdWFsJTIwcHJpbnRlZCUyMHNoaXJ0JTIwc3VtbWVyJTIwZmFzaGlvbnxlbnwwfHx8fDE3NzIwMTAyOTJ8MA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/men-4.jpg', 'data_uri': None}, {'path': 'public/assets/products/men-5.jpg', 'prompt': "Men's athletic running shoes, dynamic product shot", 'url': 'https://images.unsplash.com/photo-1761330461729-6e5aacbf11b8?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8MXx8bWVuJTIwYXRobGV0aWMlMjBydW5uaW5nJTIwc2hvZXMlMjBkeW5hbWljJTIwcHJvZHVjdCUyMHNob3R8ZW58MHx8fHwxNzcyMDEwMjkzfDA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/men-5.jpg', 'data_uri': None}, {'path': 'public/assets/products/women-1.jpg', 'prompt': 'Elegant floral maxi dress, fashion product photography', 'url': 'https://images.unsplash.com/photo-1685011119118-32b7002064ae?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8ZWxlZ2FudCUyMGZsb3JhbCUyMG1heGklMjBkcmVzcyUyMGZhc2hpb24lMjBwcm9kdWN0JTIwcGhvdG9ncmFwaHl8ZW58MHx8fHwxNzcyMDEwMjk0fDA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/women-1.jpg', 'data_uri': None}, {'path': 'public/assets/products/women-2.jpg', 'prompt': "Women's black leather handbag, luxury product shot", 'url': 'https://images.unsplash.com/photo-1628149453636-23e882b3c1fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8d29tZW4lMjBibGFjayUyMGxlYXRoZXIlMjBoYW5kYmFnJTIwbHV4dXJ5JTIwcHJvZHVjdCUyMHNob3R8ZW58MHx8fHwxNzcyMDEwMjk2fDA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/women-2.jpg', 'data_uri': None}, {'path': 'public/assets/products/women-3.jpg', 'prompt': "Women's high waist jeans, clean product photography", 'url': 'https://images.unsplash.com/photo-1716032583442-ee716d40fc1f?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8d29tZW4lMjBoaWdoJTIwd2Fpc3QlMjBqZWFucyUyMGNsZWFuJTIwcHJvZHVjdCUyMHBob3RvZ3JhcGh5fGVufDB8fHx8MTc3MjAxMDI5N3ww&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/women-3.jpg', 'data_uri': None}, {'path': 'public/assets/products/women-4.jpg', 'prompt': "Women's silk blouse, elegant fashion item", 'url': 'https://images.unsplash.com/photo-1704775991121-a7c5423ef8d3?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8d29tZW4lMjBzaWxrJTIwYmxvdXNlJTIwZWxlZ2FudCUyMGZhc2hpb24lMjBpdGVtfGVufDB8fHx8MTc3MjAxMDI5OXww&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/women-4.jpg', 'data_uri': None}, {'path': 'public/assets/products/women-5.jpg', 'prompt': "Women's ethnic kurti, traditional Indian fashion", 'url': 'https://images.unsplash.com/photo-1769063382706-8156b3b33eac?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8d29tZW4lMjBldGhuaWMlMjBrdXJ0aSUyMHRyYWRpdGlvbmFsJTIwSW5kaWFuJTIwZmFzaGlvbnxlbnwwfHx8fDE3NzIwMTAzMDB8MA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/women-5.jpg', 'data_uri': None}, {'path': 'public/assets/products/kids-1.jpg', 'prompt': 'Colorful kids t-shirt, playful design', 'url': 'https://images.unsplash.com/photo-1660847425855-a114451fe279?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8Y29sb3JmdWwlMjBraWRzJTIwdC1zaGlydCUyMHBsYXlmdWwlMjBkZXNpZ258ZW58MHx8fHwxNzcyMDEwMzAyfDA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/kids-1.jpg', 'data_uri': None}, {'path': 'public/assets/products/kids-2.jpg', 'prompt': 'Kids denim overall set, cute fashion', 'url': 'https://images.unsplash.com/photo-1604303768345-038b79a8c47a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8a2lkcyUyMGRlbmltJTIwb3ZlcmFsbCUyMHNldCUyMGN1dGUlMjBmYXNoaW9ufGVufDB8fHx8MTc3MjAxMDMwM3ww&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/kids-2.jpg', 'data_uri': None}, {'path': 'public/assets/products/kids-3.jpg', 'prompt': 'Kids party dress, festive children wear', 'url': 'https://images.unsplash.com/photo-1674818643227-9daa35201b2c?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8a2lkcyUyMHBhcnR5JTIwZHJlc3MlMjBmZXN0aXZlJTIwY2hpbGRyZW4lMjB3ZWFyfGVufDB8fHx8MTc3MjAxMDMwNXww&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/kids-3.jpg', 'data_uri': None}, {'path': 'public/assets/products/accessory-1.jpg', 'prompt': 'Gold minimalist watch, luxury accessory photography', 'url': 'https://images.unsplash.com/photo-1763189851330-23f36450bbde?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8Z29sZCUyMG1pbmltYWxpc3QlMjB3YXRjaCUyMGx1eHVyeSUyMGFjY2Vzc29yeSUyMHBob3RvZ3JhcGh5fGVufDB8fHx8MTc3MjAxMDMwNnww&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/accessory-1.jpg', 'data_uri': None}, {'path': 'public/assets/products/accessory-2.jpg', 'prompt': 'Designer sunglasses, fashion accessory', 'url': 'https://images.unsplash.com/photo-1762706334838-ea8425b43116?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3wxMjA3fDB8MXxzZWFyY2h8Mnx8ZGVzaWduZXIlMjBzdW5nbGFzc2VzJTIwZmFzaGlvbiUyMGFjY2Vzc29yeXxlbnwwfHx8fDE3NzIwMTAzMDh8MA&ixlib=rb-4.1.0&q=80&w=1080&auto=format&fit=crop&w=1280&q=80', 'status': 'fulfilled', 'local_path': 'public/assets/accessory-2.jpg', 'data_uri': None}]
+  status: 1290989
+  plan_summary: {"guardrail": 476, "router": 812, "planner": 7483, "assigner": 29834, "react_specialist": 65905, "seeker": 1911, "copywriter": 2596, "fetch_images": 2977, "generator": 276567, "ui_specialist": 108458, "seo_specialist": 1003, "linker": 424440, "debugger": 87460, "editor": 183610, "ui_test_agent": 965...
+  id: 2026-02-25 08:24:20.817263
+  reasoning: 2026-02-25 09:54:51.375036
+
+=== Project 2 ===
+  updated_at: 735a3dd1-9c39-4745-bc46-cbf83a009ea9
+  mock_data: heyyy
+  copy_data: 
+  seo_report: react
+  images_to_generate: completed
+  total_tokens: None
+  token_usage: {}...
+  created_at: 
+
+
+
+
+  files: Build a premium multi-page IT services website for EliteMindz featuring a cinematic dark theme, animated hero section, comprehensive service catalog, about page with team showcase, and contact functionality—all powered by mock data for instant preview.
+  dependency_graph: {"primary_colors": ["#0a0a0a", "#0f172a", "#06b6d4", "#8b5cf6", "#f8fafc"], "typography": ["Inter", "Outfit"]}...
+  design_tokens: {}...
+  user_intent: {}...
+  description: {}...
+  framework: []
+  status: 1064759
+  plan_summary: {"guardrail": 466, "router": 1063, "editor": 0}...
+  id: 2026-02-25 05:04:31.405140
+  reasoning: 2026-02-25 06:31:36.944436
+
+=== Project 3 ===
+  updated_at: 14044113-52bb-4237-98dd-339e6a936b41
+  mock_data: hellllooooooo, i am anjali
+  copy_data: 
+  seo_report: react
+  images_to_generate: completed
+  total_tokens: None
+  token_usage: {}...
+  created_at: Fixing the syntax error in Header.jsx
+
+The fix addresses the syntax error reported by the sandpack validator, ensuring the code is parsed correctly. No functional changes were made.
+
+The fix ensures the Header component renders correctly without syntax errors.
+  files: Build 'Habitat' - a full-featured e-commerce clone with product browsing, category filtering, detailed product views, and functional cart system. Premium dark theme with Amazon-inspired orange accents.
+  dependency_graph: {"primary_colors": ["#131921", "#232F3E", "#FF9900", "#FEFAFA"], "typography": ["Inter", "system-ui"]}...
+  design_tokens: {}...
+  user_intent: {"reasoning": "The user is trying to build an e-commerce clone. The brand voice should be professional, trustworthy, and slightly playful, echoing Amazon's customer-centric approach but with a unique 'Habitat' twist. The content hierarchy prioritizes product discovery and ease of navigation.", "proj...
+  description: {}...
+  framework: []
+  status: 885276
+  plan_summary: {"guardrail": 1073, "router": 2262, "planner": 8391, "assigner": 5904, "seeker": 1465, "copywriter": 3086, "fetch_images": 974, "generator": 126698, "ui_specialist": 24764, "seo_specialist": 1378, "linker": 62893, "debugger": 17503, "editor": 38770}...
+  id: 2026-02-24 11:36:02.676044
+  reasoning: 2026-02-24 12:49:43.557573
+
+generation_log columns: ['created_at', 'id', 'project_id', 'agent_name', 'step_name', 'content']

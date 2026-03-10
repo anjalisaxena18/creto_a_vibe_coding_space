@@ -1,0 +1,54 @@
+# ============================================================
+# CHANGED: Switched from Google Gemini to Groq models
+# ============================================================
+# Popular Groq Models:
+# - llama-3.3-70b-versatile: Most capable, best for complex reasoning
+# - llama-3.1-70b-versatile: Previous generation, still very good
+# - mixtral-8x7b-32768: Good for coding tasks with long context
+# - gemma2-9b-it: Smaller, faster, good for simple tasks
+# ============================================================
+
+# models:
+#   # CHANGED: All models now use Groq's llama-3.3-70b-versatile
+#   planner: llama-3.3-70b-versatile
+#   generator: llama-3.3-70b-versatile
+#   editor: llama-3.3-70b-versatile
+#   linker: llama-3.3-70b-versatile
+#   assigner: llama-3.3-70b-versatile
+#   backend_architect: llama-3.3-70b-versatile
+#   react_specialist: llama-3.3-70b-versatile
+#   seeker: llama-3.3-70b-versatile
+#   chatter: llama-3.3-70b-versatile  # Can use gemma2-9b-it for faster responses
+#   debugger: llama-3.3-70b-versatile
+#   copywriter: llama-3.3-70b-versatile
+#   frontend_developer: llama-3.3-70b-versatile
+#   fetch_images: llama-3.3-70b-versatile
+#   image_generator: llama-3.3-70b-versatile
+#   router: llama-3.3-70b-versatile
+#   seo_specialist: llama-3.3-70b-versatile
+#   ui_specialist: llama-3.3-70b-versatile
+#   validator: llama-3.3-70b-versatile
+
+# ============================================================
+# ORIGINAL GEMINI MODELS (COMMENTED OUT FOR REFERENCE)
+# ============================================================
+models:
+  planner: gemini-3-flash-preview
+  generator: gemini-3-flash-preview
+  editor: gemini-3-flash-preview
+  linker: gemini-3-flash-preview
+  assigner: gemini-3-flash-preview
+  backend_architect: gemini-3-flash-preview
+  react_specialist: gemini-3-flash-preview
+  seeker: gemini-3-flash-preview
+  chatter: gemini-3-flash-preview
+  debugger: gemini-3-flash-preview
+  copywriter: gemini-3-flash-preview
+  frontend_developer: gemini-3-flash-preview
+  fetch_images: gemini-3-flash-preview
+  image_generator: gemini-3-flash-preview
+  router: gemini-3-flash-preview
+  seo_specialist: gemini-3-flash-preview
+  ui_specialist: gemini-3-flash-preview
+  validator: gemini-3-flash-preview
+  guardrail: gemini-3-flash-preview

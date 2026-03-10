@@ -1,0 +1,9 @@
+Checking http://192.169.20.63:8000/api/security-check...
+  [ERROR] Connection Timeout (Is there a firewall?)
+----------------------------------------
+Checking http://192.168.20.63:8000/api/security-check...
+  [SUCCESS] Status: 401
+----------------------------------------
+Checking http://localhost:8000/api/security-check...
+  [ERROR] Connection Error (Is the server running?)
+----------------------------------------

@@ -1,0 +1,567 @@
+// ─── Block Sandpack telemetry (causes CORS errors on localhost) ───
+(function blockSandpackTelemetry() {
+    const _origFetch = window.fetch;
+    window.fetch = function (input, init) {
+        const url = typeof input === 'string' ? input : (input?.url || '');
+        if (url.includes('col.csbops.io') || url.includes('codesandbox.io/api/v1/sandboxes')) {
+            return Promise.resolve(new Response('{}', { status: 200 }));
+        }
+        return _origFetch.call(this, input, init);
+    };
+})();
+
+class VFSStore {
+    constructor(dbName = 'vibe_vfs', version = 1) {
+        this.dbName = dbName;
+        this.version = version;
+        this.db = null;
+    }
+
+    async open() {
+        if (this.db) return this.db;
+
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.dbName, this.version);
+
+            request.onupgradeneeded = (event) => {
+                const db = event.target.result;
+                if (!db.objectStoreNames.contains('files')) {
+                    const store = db.createObjectStore('files', { keyPath: 'id' });
+                    store.createIndex('projectId', 'projectId', { unique: false });
+                    store.createIndex('projectPath', ['projectId', 'path'], { unique: true });
+                }
+            };
+
+            request.onsuccess = (event) => {
+                this.db = event.target.result;
+                resolve(this.db);
+            };
+
+            request.onerror = (event) => {
+                console.error('[VFSStore] IndexedDB open failed:', event.target.error);
+                reject(event.target.error);
+            };
+        });
+    }
+
+    async saveFile(projectId, path, content, metadata = {}) {
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('files', 'readwrite');
+            const store = tx.objectStore('files');
+            const id = `${projectId}/${path}`;
+
+            store.put({
+                id,
+                projectId,
+                path,
+                content,
+                agent: metadata.agent || 'unknown',
+                language: metadata.language || path.split('.').pop(),
+                updatedAt: Date.now()
+            });
+
+            tx.oncomplete = () => resolve(id);
+            tx.onerror = (event) => reject(event.target.error);
+        });
+    }
+
+    async getFile(projectId, path) {
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('files', 'readonly');
+            const store = tx.objectStore('files');
+            const id = `${projectId}/${path}`;
+            const request = store.get(id);
+
+            request.onsuccess = () => resolve(request.result || null);
+            request.onerror = (event) => reject(event.target.error);
+        });
+    }
+
+    async getAllFiles(projectId) {
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('files', 'readonly');
+            const store = tx.objectStore('files');
+            const index = store.index('projectId');
+            const request = index.getAll(projectId);
+
+            request.onsuccess = () => {
+                const files = {};
+                for (const record of request.result) {
+                    files[record.path] = {
+                        content: record.content,
+                        language: record.language,
+                        lastEditedBy: record.agent
+                    };
+                }
+                resolve(files);
+            };
+            request.onerror = (event) => reject(event.target.error);
+        });
+    }
+
+    async deleteFile(projectId, path) {
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('files', 'readwrite');
+            const store = tx.objectStore('files');
+            const id = `${projectId}/${path}`;
+            store.delete(id);
+
+            tx.oncomplete = () => resolve();
+            tx.onerror = (event) => reject(event.target.error);
+        });
+    }
+
+    async deleteProject(projectId) {
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('files', 'readwrite');
+            const store = tx.objectStore('files');
+            const index = store.index('projectId');
+            const request = index.openCursor(projectId);
+
+            request.onsuccess = (event) => {
+                const cursor = event.target.result;
+                if (cursor) {
+                    cursor.delete();
+                    cursor.continue();
+                }
+            };
+
+            tx.oncomplete = () => resolve();
+            tx.onerror = (event) => reject(event.target.error);
+        });
+    }
+
+    async listProjects() {
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('files', 'readonly');
+            const store = tx.objectStore('files');
+            const index = store.index('projectId');
+            const request = index.openKeyCursor(null, 'nextunique');
+            const projectIds = [];
+
+            request.onsuccess = (event) => {
+                const cursor = event.target.result;
+                if (cursor) {
+                    projectIds.push(cursor.key);
+                    cursor.continue();
+                } else {
+                    resolve(projectIds);
+                }
+            };
+            request.onerror = (event) => reject(event.target.error);
+        });
+    }
+}
+
+
+class SandpackManager {
+    constructor() {
+        /** @type {import('@codesandbox/sandpack-client').SandpackClient | null} */
+        this.client = null;
+        this._loadSandpackClient = null; // Cached import
+        this.terminalOutput = [];
+        this.onTerminalOutput = null;    // Callback for UI terminal panel
+        this.onStatusChange = null;      // Callback: (status: string) => void
+        this._unsubListener = null;      // Unsubscribe from client.listen()
+    }
+
+    _log(msg) {
+        const entry = `[Sandpack] ${msg}`;
+        console.log(entry);
+        this.terminalOutput.push(entry);
+        if (this.onTerminalOutput) this.onTerminalOutput(entry);
+    }
+
+    async _ensureLoaded() {
+        if (this._loadSandpackClient) return;
+        this._log('Loading @codesandbox/sandpack-client from CDN...');
+        try {
+            // Using jsdelivr's +esm bundler which handles chunking much better than esm.sh
+            const module = await import(/* webpackIgnore: true */ 'https://cdn.jsdelivr.net/npm/@codesandbox/sandpack-client@2.19.8/+esm');
+            this._loadSandpackClient = module.loadSandpackClient;
+            this._log('sandpack-client loaded successfully.');
+        } catch (e) {
+            this._log(`Failed to load sandpack-client: ${e.message}`);
+            throw e;
+        }
+    }
+
+    _convertFiles(files) {
+        const sandpackFiles = {};
+        const template = this._detectTemplate(files);
+
+        // Files to skip when using 'react' (CRA) template
+        // Note: For Vite, we keep index.html in the root.
+        const craSkipFiles = new Set([
+            'index.html', '/index.html',
+            'vite.config.js', 'vite.config.ts',
+            'tailwind.config.js', 'tailwind.config.ts',
+            'postcss.config.js', 'postcss.config.cjs', 'postcss.config.mjs'
+        ]);
+
+        const skipFiles = (template === 'vite') ? new Set([]) : craSkipFiles;
+
+        const skipPatterns = [
+            /^\/?services\//,
+            /^\/?server\//,
+            /^\/?backend\//,
+            /\.(test|spec)\.(js|jsx|ts|tsx)$/,
+        ];
+
+        for (const [path, data] of Object.entries(files)) {
+            if (skipFiles.has(path)) continue;
+
+            const normalizedPath = path.startsWith('/') ? path : '/' + path;
+
+            if (skipPatterns.some(p => p.test(normalizedPath))) {
+                this._log(`Skipped server-side file: ${normalizedPath}`);
+                continue;
+            }
+
+            const content = typeof data === 'string' ? data : (data.content || '');
+            sandpackFiles[normalizedPath] = { code: content };
+        }
+
+        // CRA Compatibility Layer
+        if (template === 'react') {
+            if (!sandpackFiles['/public/index.html']) {
+                sandpackFiles['/public/index.html'] = {
+                    code: '<!DOCTYPE html><html><body><div id="root"></div></body></html>'
+                };
+            }
+            if (!sandpackFiles['/src/index.js']) {
+                const bridgeEntry = sandpackFiles['/src/main.jsx'] ? './main.jsx' :
+                    sandpackFiles['/src/index.jsx'] ? './index.jsx' :
+                        sandpackFiles['/src/App.jsx'] ? './App.jsx' : null;
+                if (bridgeEntry) {
+                    sandpackFiles['/src/index.js'] = { code: `import "${bridgeEntry}";` };
+                }
+            }
+        }
+
+        return sandpackFiles;
+    }
+
+    _extractDependencies(files) {
+        const raw = files['package.json'] || files['/package.json'];
+        const template = this._detectTemplate(files);
+
+        let deps = { react: '^18.0.0', 'react-dom': '^18.0.0' };
+
+        if (raw) {
+            try {
+                const content = typeof raw === 'string' ? raw : (raw.content || raw.code || '');
+                const pkg = JSON.parse(content);
+                deps = { ...(pkg.dependencies || {}), ...deps };
+            } catch (e) {
+                this._log(`Warning: package.json parse failed.`);
+            }
+        }
+
+        // Auto-inject common missing deps found in imports
+        const allCode = Object.values(files).map(f => typeof f === 'string' ? f : (f.content || '')).join('\n');
+        const autoDeps = {
+            'lucide-react': 'latest',
+            'framer-motion': 'latest',
+            'clsx': 'latest',
+            'tailwind-merge': 'latest',
+            'react-router-dom': 'latest'
+        };
+        for (const [name, version] of Object.entries(autoDeps)) {
+            if (allCode.includes(`from '${name}'`) || allCode.includes(`from "${name}"`)) {
+                if (!deps[name]) {
+                    this._log(`Auto-injecting dependency: ${name}`);
+                    deps[name] = version;
+                }
+            }
+        }
+
+        if (template === 'react') {
+            delete deps['vite'];
+            delete deps['@vitejs/plugin-react'];
+        }
+
+        return deps;
+    }
+
+    _detectTemplate(files) {
+        if (files['vite.config.js'] || files['/vite.config.js']) return 'vite';
+        return 'react';
+    }
+
+    _detectEntry(files) {
+        const paths = Object.keys(files).map(p => p.startsWith('/') ? p : '/' + p);
+        const template = this._detectTemplate(files);
+
+        if (template === 'vite') {
+            if (paths.includes('/src/main.jsx')) return '/src/main.jsx';
+            if (paths.includes('/src/main.js')) return '/src/main.js';
+            if (paths.includes('/src/index.jsx')) return '/src/index.jsx';
+            return '/src/main.jsx'; // Fallback
+        }
+
+        // CRA Template
+        return '/src/index.js';
+    }
+
+    /**
+     * Create a Sandpack preview inside the given iframe element.
+     * Destroys any previous client first.
+     *
+     * @param {HTMLIFrameElement} iframeEl - The iframe to render the preview in
+     * @param {Object} files - Project files in our format
+     * @returns {Promise<Object>} The Sandpack client instance
+     */
+    async createPreview(iframeEl, files) {
+        await this._ensureLoaded();
+
+        // Destroy previous client if it exists
+        if (this.client) {
+            this.destroy();
+        }
+
+        iframeEl.removeAttribute('srcdoc');
+        iframeEl.src = 'about:blank';
+
+        const sandpackFiles = this._convertFiles(files);
+        const dependencies = this._extractDependencies(files);
+        const template = this._detectTemplate(files);
+        const entry = this._detectEntry(files);
+        const fileCount = Object.keys(sandpackFiles).length;
+
+        this._log(`Creating preview (${fileCount} files, template: ${template}, entry: ${entry})`);
+        this._log(`Dependencies: ${Object.keys(dependencies).join(', ')}`);
+        this._log(`Files: ${Object.keys(sandpackFiles).join(', ')}`);
+
+        this.client = await this._loadSandpackClient(
+            iframeEl,
+            {
+                files: sandpackFiles,
+                dependencies,
+                entry,
+                template
+            },
+            {
+                externalResources: ['https://cdn.tailwindcss.com'],
+                showErrorScreen: true,
+                showLoadingScreen: true,
+                showOpenInCodeSandbox: false
+            }
+        );
+
+        // Listen for ALL bundler messages (verbose for debugging)
+        this._unsubListener = this.client.listen((msg) => {
+            // Log every message type for debugging
+            console.log('[Sandpack msg]', msg.type, msg);
+
+            if (msg.type === 'status') {
+                this._log(`[status] ${msg.status}`);
+                if (msg.status === 'transpiling') {
+                    this._log('Bundler is transpiling modules... this can take a moment for large dependency sets.');
+                }
+                if (this.onStatusChange) this.onStatusChange(msg.status);
+            } else if (msg.type === 'done') {
+                this._log('[done] Bundling complete, preview ready.');
+                if (this.onStatusChange) this.onStatusChange('done');
+            } else if (msg.type === 'action' && msg.action === 'show-error') {
+                this._log(`[error] ${msg.title || ''}: ${msg.message || 'Unknown error'}`);
+            } else if (msg.type === 'start') {
+                this._log('[start] Bundling started...');
+            } else if (msg.type === 'console') {
+                // Forward console output from the preview
+                const logData = msg.log || [];
+                logData.forEach(entry => {
+                    this._log(`[console.${entry.method || 'log'}] ${entry.data ? entry.data.join(' ') : ''}`);
+                });
+            }
+        });
+
+        this._log('Sandpack client created. Bundling in progress — waiting for "done" event...');
+        return this.client;
+    }
+
+    /**
+     * Hot-update files in the running Sandpack preview.
+     * Uses client.updateSandbox() which diffs and only re-bundles changes.
+     *
+     * @param {Object} files - Full file set in our format
+     */
+    updateFiles(files) {
+        if (!this.client) {
+            this._log('No active client. Use createPreview() first.');
+            return;
+        }
+
+        const sandpackFiles = this._convertFiles(files);
+        const dependencies = this._extractDependencies(files);
+        const template = this._detectTemplate(files);
+        const entry = this._detectEntry(files);
+
+        this.client.updateSandbox({
+            files: sandpackFiles,
+            dependencies,
+            entry,
+            template
+        });
+
+        this._log(`Updated ${Object.keys(sandpackFiles).length} files in preview.`);
+    }
+
+    /**
+     * Destroy the Sandpack client and release resources.
+     */
+    destroy() {
+        if (this._unsubListener) {
+            try { this._unsubListener(); } catch (_) { }
+            this._unsubListener = null;
+        }
+        if (this.client) {
+            try { this.client.destroy(); } catch (e) {
+                console.warn('[SandpackManager] destroy error:', e);
+            }
+            this.client = null;
+        }
+        this._log('Client destroyed.');
+    }
+
+    /**
+     * Check if a Sandpack client is currently active.
+     */
+    isActive() {
+        return this.client !== null;
+    }
+
+    getTerminalOutput() {
+        return [...this.terminalOutput];
+    }
+
+    clearTerminal() {
+        this.terminalOutput = [];
+    }
+}
+
+class VFSCoordinator {
+    constructor() {
+        this.vfsStore = new VFSStore();
+        this.sandpackManager = new SandpackManager();
+        this.fileCount = 0;
+        this.isCompiling = false;
+        this.previewIframe = null;       // Set during init()
+        this.onFileReceived = null;      // UI callback: (path, agent) => {}
+        this.onCompileStart = null;      // UI callback: () => {}
+        this.onCompileComplete = null;   // UI callback: () => {}
+        this.onCompileError = null;      // UI callback: (error) => {}
+        this.onTerminalOutput = null;    // UI callback: (line) => {}
+    }
+
+    /**
+     * Initialize the VFS system. Call once on page load.
+     * @param {HTMLIFrameElement} previewIframe - The preview iframe element
+     */
+    async init(previewIframe) {
+        this.previewIframe = previewIframe;
+        await this.vfsStore.open();
+        console.log('[VFSCoordinator] IndexedDB initialized.');
+
+        // Forward terminal output from Sandpack to UI
+        this.sandpackManager.onTerminalOutput = (line) => {
+            if (this.onTerminalOutput) this.onTerminalOutput(line);
+        };
+
+        // Listen for Sandpack bundling completion
+        this.sandpackManager.onStatusChange = (status) => {
+            if (status === 'done' && this.isCompiling) {
+                this.isCompiling = false;
+                if (this.onCompileComplete) this.onCompileComplete();
+            }
+        };
+    }
+
+    async handleFileEvent(projectId, path, content, agent) {
+        // Save to IndexedDB
+        await this.vfsStore.saveFile(projectId, path, content, { agent });
+        this.fileCount++;
+
+        console.log(`[VFS] File received (${this.fileCount}): ${path} [${agent}]`);
+
+        // Notify UI
+        if (this.onFileReceived) this.onFileReceived(path, agent);
+    }
+
+    async handleCompileSignal(projectId) {
+        if (this.isCompiling) {
+            console.warn('[VFS] Compilation already in progress, skipping.');
+            return;
+        }
+
+        this.isCompiling = true;
+        if (this.onCompileStart) this.onCompileStart();
+
+        try {
+            // 1. Load all files from IndexedDB
+            const files = await this.vfsStore.getAllFiles(projectId);
+            const fileCount = Object.keys(files).length;
+
+            if (fileCount === 0) {
+                throw new Error('No files found in IndexedDB for this project.');
+            }
+
+            console.log(`[VFS] Starting Sandpack preview with ${fileCount} files...`);
+
+            if (!this.previewIframe) {
+                throw new Error('Preview iframe not set. Call init() with iframe element.');
+            }
+
+            // 2. Create or update Sandpack preview
+            if (this.sandpackManager.isActive()) {
+                this.sandpackManager.updateFiles(files);
+            } else {
+                await this.sandpackManager.createPreview(this.previewIframe, files);
+            }
+
+            // Safety timeout: if Sandpack 'done' never fires, mark complete after 60s
+            setTimeout(() => {
+                if (this.isCompiling) {
+                    this.isCompiling = false;
+                    console.log('[VFS] Sandpack safety timeout (60s) — marking complete.');
+                    if (this.onCompileComplete) this.onCompileComplete();
+                }
+            }, 60000);
+
+        } catch (error) {
+            console.error('[VFS] Compilation failed:', error);
+            this.isCompiling = false;
+            if (this.onCompileError) this.onCompileError(error);
+        }
+    }
+
+    async loadProject(projectId) {
+        const files = await this.vfsStore.getAllFiles(projectId);
+        console.log(`[VFS] Loaded ${Object.keys(files).length} files from IndexedDB for project ${projectId}`);
+        return files;
+    }
+
+    async deleteProject(projectId) {
+        await this.vfsStore.deleteProject(projectId);
+        console.log(`[VFS] Deleted project ${projectId} from IndexedDB`);
+    }
+
+    async listProjects() {
+        return this.vfsStore.listProjects();
+    }
+
+    teardown() {
+        this.sandpackManager.destroy();
+        this.isCompiling = false;
+    }
+}
+
+window.VFSStore = VFSStore;
+window.SandpackManager = SandpackManager;
+window.VFSCoordinator = VFSCoordinator;

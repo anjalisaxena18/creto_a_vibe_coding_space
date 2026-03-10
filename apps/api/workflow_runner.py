@@ -1,0 +1,356 @@
+
+import json
+import uuid
+import traceback
+import asyncio
+import os
+import httpx
+from langchain_core.messages import HumanMessage, AIMessage
+from graph.workflow import create_workflow, create_workflow_with_memory
+from graph.state import CodebaseState
+from apps.api.deps import get_project_store
+from utils.formatter import sanitize_state
+from utils.vector_store import code_store
+import psycopg
+
+NODE_NAMES = {
+    "router": "Router: Analyzing user intent...",
+    "planner": "Architect: Designing the blueprint...",
+    "assigner": "Assigner: Delegating specialized tasks...",
+    "seeker": "Seeker: Conducting industry research...",
+    "copywriter": "Copywriter: Crafting high-conversion copy...",
+    "fetch_images": "Asset Scout: Sourcing visual media...",
+    "generator": "Developer: Implementing components...",
+    "react_specialist": "React: Building advanced components...",
+    "linker": "Linker: Optimizing dependency graph...",
+    "ui_specialist": "UI Pro: Adding premium design polish...",
+    "seo_specialist": "SEO: Auditing performance & visibility...",
+    "validator": "QA: Running diagnostic scan...",
+    "compiler": "Compiler: Installing & Building Project...",
+    "editor": "Fixer: Refining code for perfection...",
+    "debugger": "Debugger: Surgically repairing errors...",
+    "chatter": "Liaison: Conversing with user...",
+    "deployer": "Deployer: Provisioning services & Deploying code...",
+    "ui_test": "Integrity Doctor: Performing final UI safety audit..."
+}
+
+from apps.api.task_manager import task_manager
+
+async def stream_generator_wrapper(intent: str, project_id: str | None = None, mcp_config: dict | None = None, user_email: str | None = None, entry_point: str = "router"):
+    # If project_id is provided, check if a previous process is running and cancel it (Edit Prompt logic)
+    if project_id and task_manager.is_running(project_id):
+        print(f"[WORKFLOW] Cancelling previous process for project: {project_id}")
+        task_manager.cancel_project(project_id)
+        await asyncio.sleep(0.5)  # Wait for the previous loop to catch the signal
+
+    active_project_id = project_id or str(uuid.uuid4())
+    execution_id = task_manager.start_project(active_project_id)
+    try:
+        print(f"DEBUG: Streaming start for intent: {intent} (Entry: {entry_point})")
+    except UnicodeEncodeError:
+        print(f"DEBUG: Streaming start for intent: {intent.encode('ascii', 'replace').decode()}")
+    
+    try:
+        store = get_project_store()
+
+        # ... (rest of the initialization code)
+        # 1. Deduct tokens in Django
+        if user_email:
+            try:
+                async with httpx.AsyncClient() as client:
+                    django_url = os.getenv("DJANGO_API_URL", "http://localhost:8001/api/consume-tokens/")
+                    token_resp = await client.post(django_url, json={"email": user_email, "amount": 2})
+                    if token_resp.status_code != 200:
+                        yield json.dumps({"type": "error", "content": f"Token consumption failed: {token_resp.text}"}) + "\n"
+                        return
+                    print(f"DEBUG: Tokens deducted for {user_email}")
+            except Exception as te:
+                print(f"ERROR: Failed to connect to Django for token consumption: {te}")
+                yield json.dumps({"type": "error", "content": "Authentication/Credit service unreachable."}) + "\n"
+                return
+
+        files = {}
+        dependency_graph = {}
+        framework = "react"
+        messages = []
+        total_tokens = 0
+        reasoning = ""
+        plan_summary = ""
+        design_tokens = {}
+
+        # Load previous state from checkpoint
+        use_memory = True
+        try:
+            from utils.db import get_checkpointer
+            checkpointer = await get_checkpointer()
+            config_retrieve = {"configurable": {"thread_id": active_project_id}}
+            checkpoint_tuple = await checkpointer.aget_tuple(config_retrieve)
+
+            if checkpoint_tuple and checkpoint_tuple.checkpoint:
+                checkpoint_state = checkpoint_tuple.checkpoint.get("channel_values", {})
+                if "messages" in checkpoint_state and checkpoint_state["messages"]:
+                    messages = checkpoint_state["messages"][-20:]
+                if "files" in checkpoint_state:
+                    files = checkpoint_state.get("files", {})
+                if "dependencyGraph" in checkpoint_state:
+                    dependency_graph = checkpoint_state.get("dependencyGraph", {})
+                if "framework" in checkpoint_state:
+                    framework = checkpoint_state.get("framework", "react")
+                if "design_tokens" in checkpoint_state:
+                    design_tokens = checkpoint_state.get("design_tokens", {})
+                if "plan_summary" in checkpoint_state:
+                    plan_summary = checkpoint_state.get("plan_summary", "")
+                if "reasoning" in checkpoint_state:
+                    reasoning = checkpoint_state.get("reasoning", "")
+                if "total_tokens" in checkpoint_state:
+                    total_tokens = checkpoint_state.get("total_tokens", 0)
+            else:
+                use_memory = False
+        except Exception as ckpt_err:
+            print(f"[CHECKPOINT] Checkpoint load failed: {ckpt_err}")
+            use_memory = False
+
+        if not use_memory:
+            existing_data = await store.get_latest(active_project_id)
+            if existing_data:
+                files = existing_data.get("files", {})
+                print(f"[WORKFLOW] Loaded {len(files)} files from ProjectStore for editing.")
+                dependency_graph = existing_data.get("dependencyGraph", {})
+                framework = existing_data.get("framework", "react")
+                total_tokens = existing_data.get("total_tokens", 0)
+                reasoning = existing_data.get("reasoning", "")
+                plan_summary = existing_data.get("plan_summary", "")
+                design_tokens = existing_data.get("design_tokens", {})
+                history = await store.get_chat_messages(active_project_id)
+                for msg in history:
+                    if msg.role == "user":
+                        messages.append(HumanMessage(content=msg.content))
+                    elif msg.role == "assistant":
+                        messages.append(AIMessage(content=msg.content))
+            else:
+                if project_id:
+                    print(f"[WORKFLOW] WARNING: Requested project_id {project_id} not found in store.")
+
+        messages.append(HumanMessage(content=intent))
+        print(f"[WORKFLOW] Initializing state with {len(files)} files for routing.")
+
+        initial_state = CodebaseState(
+            files=files,
+            dependencyGraph=dependency_graph,
+            framework=framework,
+            userIntent=intent,
+            messages=messages,
+            reasoning=reasoning if files else "",
+            design_tokens=design_tokens if files else {},
+            plan_summary=plan_summary if files else "",
+            copy_data={},
+            seo_report={},
+            images_to_generate=[],
+            diagnostic_report="",
+            current_step=entry_point,
+            total_tokens=total_tokens,
+            token_usage={},
+            project_id=active_project_id,
+            retry_count=0,
+            errors=[],
+            mcp_config=mcp_config if mcp_config else {}
+        )
+
+        skip_chroma = bool(project_id and files)
+        await store.save_snapshot(intent, sanitize_state(initial_state), project_id=active_project_id, skip_chromadb=skip_chroma)
+
+        try:
+            workflow = await create_workflow_with_memory(entry_point=entry_point)
+        except Exception:
+            workflow = create_workflow(entry_point=entry_point)
+
+        yield json.dumps({"type": "status", "name": entry_point, "content": NODE_NAMES.get(entry_point, "Working..."), "project_id": active_project_id}) + "\n"
+
+        final_result = initial_state.copy()
+        changed_files = {}
+        pre_edit_files = {}
+        for p, fd in files.items():
+            if isinstance(fd, dict): pre_edit_files[p] = fd.get("content", "")
+            else: pre_edit_files[p] = str(fd)
+
+        config = {"configurable": {"thread_id": active_project_id}, "recursion_limit": 250}
+        
+        # --- HEARTBEAT WRAPPER ---
+        stream_it = workflow.astream(initial_state, config=config).__aiter__()
+        next_event_task = None
+
+        while True:
+            # Check for cancellation
+            if task_manager.is_cancelled(active_project_id):
+                print(f"[STREAM] Project {active_project_id} cancelled.")
+                if next_event_task and not next_event_task.done():
+                    next_event_task.cancel()
+                    try:
+                        await next_event_task
+                    except asyncio.CancelledError:
+                        print(f"[STREAM] Background task for {active_project_id} cancelled.")
+                    except Exception as e:
+                        print(f"[STREAM] Task cancellation error: {e}")
+                
+                yield json.dumps({"type": "status", "name": "stopped", "content": "Process stopped by user.", "project_id": active_project_id}) + "\n"
+                return
+
+            if next_event_task is None:
+                next_event_task = asyncio.create_task(stream_it.__anext__())
+            
+            done, pending = await asyncio.wait([next_event_task], timeout=1.0)
+            
+            if next_event_task in done:
+                try:
+                    event = next_event_task.result()
+                    next_event_task = None
+                except StopAsyncIteration:
+                    break
+                except (psycopg.OperationalError, Exception) as e:
+                    # Connection dropped - attempt to reset and continue once
+                    is_db_error = isinstance(e, psycopg.OperationalError) or "ssl" in str(e).lower() or "connection" in str(e).lower()
+                    
+                    if is_db_error:
+                        from utils.db import reset_checkpointer
+                        print(f"[STREAM] DB/SSL Error detected: {e}. Resetting checkpointer...")
+                        await reset_checkpointer()
+                        
+                        # Re-create workflow and iterator to resume
+                        try:
+                            workflow = await create_workflow_with_memory(entry_point=entry_point)
+                            stream_it = workflow.astream(final_result, config=config).__aiter__()
+                            next_event_task = None
+                            print("[STREAM] Resumed workflow after DB reset.")
+                            continue # Try again with fresh iterator
+                        except Exception as resume_err:
+                            print(f"[STREAM] Failed to resume: {resume_err}")
+                    
+                    print(f"[STREAM] Final Exception: {e}")
+                    traceback.print_exc()
+                    yield json.dumps({"type": "error", "content": str(e)}) + "\n"
+                    break
+
+                for node_name, update in event.items():
+                    if "reasoning" in update and update["reasoning"]:
+                        yield json.dumps({"type": "reasoning", "agent": node_name, "content": update["reasoning"], "project_id": active_project_id}) + "\n"
+
+                    for key, value in update.items():
+                        if key == "total_tokens": final_result["total_tokens"] += value
+                        elif key == "model_calls": final_result["model_calls"] = final_result.get("model_calls", 0) + value
+                        elif key == "token_usage":
+                            current = final_result.get("token_usage", {})
+                            for ag, cnt in value.items(): current[ag] = current.get(ag, 0) + cnt
+                            final_result["token_usage"] = current
+                        elif key == "files":
+                            cur = final_result.get("files", {})
+                            cur.update(value)
+                            final_result["files"] = cur
+                            for path, file_data in value.items():
+                                if isinstance(file_data, dict) and "content" in file_data:
+                                    file_content = file_data["content"]
+                                    file_agent = file_data.get("lastEditedBy", node_name)
+                                    if file_content == pre_edit_files.get(path, ""): continue
+                                    changed_files[path] = {"content": file_content, "lastEditedBy": file_agent}
+                                    yield json.dumps({"type": "file", "path": path, "content": file_content, "agent": file_agent, "project_id": active_project_id}) + "\n"
+                                    try: await asyncio.to_thread(code_store.save_single_file, active_project_id, path, file_content, file_agent)
+                                    except Exception as cs_err: print(f"[ChromaDB] Save error for {path}: {cs_err}")
+                        elif key == "messages": final_result["messages"] = value
+                        elif key == "logs":
+                            for log in value: yield json.dumps({"type": "console", "content": log["content"], "source": log["source"], "project_id": active_project_id}) + "\n"
+                        elif key == "project_description":
+                                yield json.dumps({"type": "description", "content": value, "project_id": active_project_id}) + "\n"
+                                final_result[key] = value
+                        else: final_result[key] = value
+
+                    next_node = None
+                    if node_name == "planner": next_node = "copywriter"
+                    elif node_name == "copywriter": next_node = "fetch_images"
+                    elif node_name == "fetch_images": next_node = "generator"
+                    elif node_name == "generator": next_node = "ui_specialist"
+                    elif node_name == "ui_specialist": next_node = "seo_specialist"
+                    elif node_name == "seo_specialist": next_node = "linker"
+                    elif node_name == "linker": next_node = "validator"
+                    elif node_name == "validator": 
+                        if update.get("current_step") == "ui_test": next_node = "ui_test"
+                        else: next_node = "compiler"
+                    elif node_name == "compiler": 
+                        if "errors" in update and update["errors"]: next_node = "debugger"
+                        else: next_node = "ui_test"
+                    elif node_name == "ui_test": next_node = "deployer"
+                    elif node_name == "deployer": next_node = None
+                    elif node_name == "editor": next_node = "validator"
+                    elif node_name == "debugger": next_node = "linker"
+                    
+                    if next_node and next_node in NODE_NAMES:
+                        yield json.dumps({"type": "status", "name": next_node, "content": NODE_NAMES[next_node], "project_id": active_project_id}) + "\n"
+            else:
+                yield json.dumps({"type": "ping", "content": "keep-alive", "project_id": active_project_id}) + "\n"
+
+        sanitized_result = sanitize_state(final_result)
+        if changed_files:
+            try: await asyncio.to_thread(code_store.save_project_files, active_project_id, changed_files)
+            except Exception as cs_err: print(f"[ChromaDB] Batch save failed: {cs_err}")
+
+        if changed_files:
+            yield json.dumps({"type": "compile_signal", "project_id": active_project_id, "content": "Edit complete. Rebuilding Sandpack preview."}) + "\n"
+
+        new_project_id = await store.save_snapshot(intent, sanitized_result, project_id=active_project_id, skip_chromadb=True)
+        
+        last_agent = sanitized_result.get("current_step", "")
+        if last_agent == "chat_complete" or "chatter" in sanitized_result.get("token_usage", {}):
+            latest_chat = ""
+            for msg in reversed(sanitized_result.get("messages", [])):
+                if isinstance(msg, dict) and msg.get("role") == "assistant":
+                    latest_chat = msg.get("content")
+                    break
+                elif hasattr(msg, 'role') and msg.role == "assistant":
+                    latest_chat = msg.content
+                    break
+
+            try:
+                await store.add_chat_message(new_project_id, "user", intent)
+                await store.add_chat_message(new_project_id, "assistant", latest_chat or "Ready!")
+            except Exception: pass
+
+            yield json.dumps({"type": "chat", "response": latest_chat or "Ready!", "project_id": new_project_id, "suggestions": sanitized_result.get("suggested_actions", [])}) + "\n"
+        else:
+            reasoning = sanitized_result.get("reasoning", "")
+            plan_summary = sanitized_result.get("plan_summary", "Enhancing the project.")
+            assistant_text = f"## Architect Reasoning\n{reasoning}\n\n## Technical Plan\n{plan_summary}\n\n"
+            seo = sanitized_result.get("seo_report", {})
+            if seo:
+                assistant_text += f"## Performance & SEO\n- **SEO Score**: {seo.get('audit_report', {}).get('seo_score', 'N/A')}\n- **Accessibility**: {seo.get('audit_report', {}).get('a11y_score', 'N/A')}\n\n"
+            
+            deployment_url = sanitized_result.get("deployment_url", "")
+            if deployment_url:
+                assistant_text += f"## Deployment Integration\n- **Live App**: [{deployment_url}]({deployment_url})\n\n"
+                
+            sb_config = sanitized_result.get("supabase_config", {})
+            if sb_config and sb_config.get("project_url"):
+                sb_url = sb_config.get("project_url")
+                assistant_text += f"## Database Integration\n- **Supabase Instance**: [{sb_url}]({sb_url})\n\n"
+            
+            usage = sanitized_result.get("token_usage", {})
+            if usage:
+                rows = "\n".join([f"| {ag.capitalize()} | {cnt} |" for ag, cnt in usage.items()])
+                total = sanitized_result.get('total_tokens', 0)
+                calls = sanitized_result.get('model_calls', 0)
+                avg = round(total / calls, 1) if calls > 0 else 0
+                assistant_text += f"## Analysis Metrics\n| Metric | Value |\n| :--- | :--- |\n| **LLM Hits** | `{calls}` |\n| **Avg Tokens/Hit** | `{avg}` |\n| **Total Cost (Est)** | `${round(total * 0.00000015, 6)}` |\n\n"
+                assistant_text += f"### Granular Usage\n| Agent | Tokens |\n| :--- | :--- |\n{rows}\n| **Total** | **{total}** |\n\n"
+            assistant_text += "I've updated your workspace. View the files and preview to see the results."
+
+            try:
+                await store.add_chat_message(new_project_id, "user", intent)
+                await store.add_chat_message(new_project_id, "assistant", assistant_text)
+            except Exception: pass
+            
+            sanitized_result["project_id"] = new_project_id
+            sanitized_result["assistant_response"] = assistant_text
+            yield json.dumps({"type": "result", "data": sanitized_result, "project_id": new_project_id}) + "\n"
+    except Exception as e:
+        traceback.print_exc()
+        yield json.dumps({"type": "error", "content": str(e)}) + "\n"
+    finally:
+        task_manager.finish_project(active_project_id, execution_id)
+

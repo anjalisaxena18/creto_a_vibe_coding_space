@@ -1,0 +1,969 @@
+﻿diff --git a/agents/editor/agent.py b/agents/editor/agent.py
+index 0dc951d..b5f0939 100644
+--- a/agents/editor/agent.py
++++ b/agents/editor/agent.py
+@@ -37,7 +37,7 @@ async def run_editor(state: CodebaseState):
+         # Prefer project-scoped retrieval for precision edits
+         if project_id and code_store.active and code_store.count(project_id) > 0:
+             print(f"[Editor] Project-scoped search in ChromaDB for: {user_intent[:80]}")
+-            results = code_store.search_project(project_id, user_intent, n_results=5)
++            results = code_store.search_project(project_id, user_intent, n_results=10)
+             if results:
+                 context_str = "\n\n### RELEVANT PROJECT CODE (from ChromaDB):\n"
+                 for res in results:
+diff --git a/agents/router/prompt.md b/agents/router/prompt.md
+index 9e9582d..6119882 100644
+--- a/agents/router/prompt.md
++++ b/agents/router/prompt.md
+@@ -23,7 +23,7 @@ You are the primary intelligence of the Vibe-LangGraph system. Your mission is t
+ # INPUT ANALYSIS:
+ - **CURRENT USER REQUEST**: The primary driver. Treat as a command.
+ - **CONVERSATION HISTORY**: Used ONLY to resolve ambiguous terms like "it" or "the button".
+-- **EXISTING PROJECT FILES**: If files exist, prefer **editor** for modifications. If empty, prefer **planner** for new builds.
++- **EXISTING PROJECT FILES**: If files exist, you MUST prefer **editor** for any modification, enhancement, or refinement. Only use **planner** if the user explicitly wants to "scratch everything and start over" or build a completely unrelated feature. Using **editor** ensures the AI leverages existing architectural patterns and context.
+ 
+ # OUTPUT SCHEMA (Strict JSON):
+ {
+diff --git a/agents/ui_specialist/prompt.md b/agents/ui_specialist/prompt.md
+index f5e81c9..06592e9 100644
+--- a/agents/ui_specialist/prompt.md
++++ b/agents/ui_specialist/prompt.md
+@@ -5,7 +5,7 @@ You are a master of CSS, animations, and high-end visual aesthetics. Your goal i
+ Transform generic functional code into an "Engaging, Creative, and Polished" masterpiece. Your audit MUST enforce high detail, rich interactivity (using Framer Motion), and correct styling (extensive inline Tailwind classes).
+ 
+ # DESIGN STANDARDS:
+-1. **Global Continuity**: Every change MUST apply a consistent design system across ALL pages. Use `src/index.css` for Tailwind custom utilities (`@layer utilities`) and root variables.
++1. **Global Continuity**: Every change MUST apply a consistent design system across ALL pages. Use `src/index.css` for root variables and standard CSS ONLY. **MANDATORY**: DO NOT use `@tailwind`, `@apply`, or `@layer` directives in `.css` files as they cause Sandpack build failures. Use inline Tailwind classes in JSX for all styling logic.
+ 2. **SPA Dynamics**: 
+     - **Framer Motion**: Use `framer-motion` for ALL transitions and scroll reveals. DO NOT use vanilla Intersection Observer or `DOMContentLoaded`.
+     - **React Lifecycle**: Animations must be triggerable via component mounting/state.
+diff --git a/agents/validator/agent.py b/agents/validator/agent.py
+index c9ec986..64a2452 100644
+--- a/agents/validator/agent.py
++++ b/agents/validator/agent.py
+@@ -69,10 +69,13 @@ def check_structural_integrity(files: dict, framework: str = "react") -> list[st
+             errors.append(f"Invalid script tag in {html_path}. Must use src='./src/index.jsx'")
+     
+     # 3. Architectural Stratification Check (Presence of folders)
+-    has_src = any(p.startswith(f"{p}src/") for p in paths)
++    prefix = "frontend/" if framework == "fullstack" else ""
++    has_src = any(fp.startswith(f"{prefix}src/") for fp in paths)
++    has_components = any(fp.startswith(f"{prefix}src/components/") for fp in paths)
++    has_pages = any(fp.startswith(f"{prefix}src/pages/") for fp in paths)
+     
+     if not has_src:
+-        errors.append(f"CRITICAL: {p}src/ directory is missing or empty.")
++        errors.append(f"CRITICAL: {prefix}src/ directory is missing or empty.")
+     elif not has_components and not has_pages:
+         # Only warn if both are missing, and don't make it a blocking error for now
+         print("[WARN] Architecturally thin project detected (no components or pages folders).")
+@@ -107,6 +110,15 @@ def check_structural_integrity(files: dict, framework: str = "react") -> list[st
+                 if opened != closed:
+                     errors.append(f"JSX Syntax Error in {path}: Unclosed <{tag}> tag. (Opened: {opened}, Closed: {closed})")
+ 
++    # 7. TAILWIND DIRECTIVE CHECK (Sandpack CRA Compatibility)
++    for path, data in files.items():
++        if isinstance(path, str) and path.endswith(".css"):
++            content = data.get("content", "")
++            if any(directive in content for directive in ["@tailwind", "@apply", "@layer"]):
++                # Leniency: If vite.config.js exists, assume it handles the directives correctly
++                if "vite.config.js" not in paths:
++                    errors.append(f"Invalid CSS in {path}: Found forbidden Tailwind directive (@tailwind, @apply, or @layer). Your current template (CRA) does not support these. Use inline Tailwind classes in JSX instead, or ensure a vite.config.js is generated.")
++
+     return errors
+ 
+ async def run_validator(state: CodebaseState):
+diff --git a/apps/api/main.py b/apps/api/main.py
+index 44b09bf..7fd186b 100644
+--- a/apps/api/main.py
++++ b/apps/api/main.py
+@@ -51,41 +51,44 @@ app.add_middleware(
+ 
+ from apps.api.routes import generate, edit, validate, report, action, chat, debug, stop
+ 
+-# @app.get("/api/v1/projects")
+-# async def get_projects():
+-#     from apps.api.deps import get_project_store
++@app.get("/api/v1/projects")
++async def get_projects():
++    from apps.api.deps import get_project_store
+ 
+-#     store = get_project_store()
+-#     projects = await store.get_history()
+-#     return [p.model_dump() for p in projects]
++    store = get_project_store()
++    projects = await store.get_history()
++    return [p.model_dump() for p in projects]
+ 
+-from pydantic import BaseModel
+-from typing import List
++# from pydantic import BaseModel
++# from typing import List
+ 
+-class ProjectRequest(BaseModel):
+-    id: List[str]
++# class ProjectRequest(BaseModel):
++#     id: List[str]
+ 
+-@app.post("/api/v1/projects")
+-async def get_projects(request: ProjectRequest):
+-    from apps.api.deps import get_project_store
++# @app.post("/api/v1/projects")
++# async def get_projects(request: ProjectRequest):
++#     from apps.api.deps import get_project_store
+ 
+-    print("Received IDs from body:", request.id)
++#     print("Received IDs from body:", request.id)
+ 
+-    store = get_project_store()
++#     store = get_project_store()
+ 
+-    all_projects = await store.get_history()
+-    projects = [p for p in all_projects if str(p.id) in request.id]
++#     all_projects = await store.get_history()
++#     projects = [p for p in all_projects if str(p.id) in request.id]
+ 
+-    return [p.model_dump() for p in projects]
++#     return [p.model_dump() for p in projects]
+ 
+ @app.get("/api/v1/projects/{project_id}/files")
+ async def get_project_files(project_id: str):
+     try:
+         from utils.vector_store import code_store
+ 
+-        files = code_store.load_project_files(project_id)
++        # load_project_files is a synchronous method performing network/disk IO
++        files = await asyncio.to_thread(code_store.load_project_files, project_id)
+         return {"project_id": project_id, "files": files, "count": len(files)}
+     except Exception as e:
++        import traceback
++        traceback.print_exc()
+         raise HTTPException(
+             status_code=500, detail=f"Failed to load project files: {str(e)}"
+         )
+diff --git a/apps/api/routes/action.py b/apps/api/routes/action.py
+index 7d169a2..8fc5014 100644
+--- a/apps/api/routes/action.py
++++ b/apps/api/routes/action.py
+@@ -10,6 +10,7 @@ class ActionRequest(BaseModel):
+     query: str
+     project_id: str | None = None
+     files: list[str] = []
++    mcp_config: dict | None = None
+ 
+ @router.post("/")
+ async def analyze_action(request: ActionRequest):
+@@ -22,6 +23,7 @@ async def analyze_action(request: ActionRequest):
+             stream_generator_wrapper(
+                 intent=request.query,
+                 project_id=request.project_id,
++                mcp_config=request.mcp_config,
+                 entry_point="router"
+             ),
+             media_type="application/x-ndjson",
+diff --git a/apps/api/workflow_runner.py b/apps/api/workflow_runner.py
+index 52578ff..b2e1205 100644
+--- a/apps/api/workflow_runner.py
++++ b/apps/api/workflow_runner.py
+@@ -14,23 +14,24 @@ from utils.vector_store import code_store
+ import psycopg
+ 
+ NODE_NAMES = {
+-    "router": "≡ƒº¡ Router: Analyzing user intent...",
+-    "planner": "≡ƒ¢╕ Architect: Designing the blueprint...",
+-    "assigner": "≡ƒôï Assigner: Delegating specialized tasks...",
+-    "seeker": "≡ƒöì Seeker: Conducting industry research...",
+-    "copywriter": "Γ£Æ∩╕Å Copywriter: Crafting high-conversion copy...",
+-    "fetch_images": "≡ƒîÉ Asset Scout: Sourcing visual media...",
+-    "generator": "≡ƒÆ╗ Developer: Implementing components...",
+-    "react_specialist": "ΓÜ¢∩╕Å React: Building advanced components...",
+-    "linker": "≡ƒöù Linker: Optimizing dependency graph...",
+-    "ui_specialist": "≡ƒÆÄ UI Pro: Adding premium design polish...",
+-    "seo_specialist": "≡ƒÜÇ SEO: Auditing performance & visibility...",
+-    "validator": "≡ƒ¢í∩╕Å QA: Running diagnostic scan...",
+-    "compiler": "ΓÜÖ∩╕Å Compiler: Installing & Building Project...",
+-    "editor": "≡ƒöº Fixer: Refining code for perfection...",
+-    "debugger": "≡ƒ⌐╣ Debugger: Surgically repairing errors...",
+-    "chatter": "≡ƒÆ¼ Liaison: Conversing with user...",
+-    "deployer": "≡ƒÜÇ Deployer: Provisioning services & Deploying code..."
++    "router": "Router: Analyzing user intent...",
++    "planner": "Architect: Designing the blueprint...",
++    "assigner": "Assigner: Delegating specialized tasks...",
++    "seeker": "Seeker: Conducting industry research...",
++    "copywriter": "Copywriter: Crafting high-conversion copy...",
++    "fetch_images": "Asset Scout: Sourcing visual media...",
++    "generator": "Developer: Implementing components...",
++    "react_specialist": "React: Building advanced components...",
++    "linker": "Linker: Optimizing dependency graph...",
++    "ui_specialist": "UI Pro: Adding premium design polish...",
++    "seo_specialist": "SEO: Auditing performance & visibility...",
++    "validator": "QA: Running diagnostic scan...",
++    "compiler": "Compiler: Installing & Building Project...",
++    "editor": "Fixer: Refining code for perfection...",
++    "debugger": "Debugger: Surgically repairing errors...",
++    "chatter": "Liaison: Conversing with user...",
++    "deployer": "Deployer: Provisioning services & Deploying code...",
++    "ui_test": "Integrity Doctor: Performing final UI safety audit..."
+ }
+ 
+ from apps.api.task_manager import task_manager
+@@ -113,6 +114,7 @@ async def stream_generator_wrapper(intent: str, project_id: str | None = None, m
+             existing_data = await store.get_latest(active_project_id)
+             if existing_data:
+                 files = existing_data.get("files", {})
++                print(f"[WORKFLOW] Loaded {len(files)} files from ProjectStore for editing.")
+                 dependency_graph = existing_data.get("dependencyGraph", {})
+                 framework = existing_data.get("framework", "react")
+                 total_tokens = existing_data.get("total_tokens", 0)
+@@ -125,8 +127,12 @@ async def stream_generator_wrapper(intent: str, project_id: str | None = None, m
+                         messages.append(HumanMessage(content=msg.content))
+                     elif msg.role == "assistant":
+                         messages.append(AIMessage(content=msg.content))
++            else:
++                if project_id:
++                    print(f"[WORKFLOW] WARNING: Requested project_id {project_id} not found in store.")
+ 
+         messages.append(HumanMessage(content=intent))
++        print(f"[WORKFLOW] Initializing state with {len(files)} files for routing.")
+ 
+         initial_state = CodebaseState(
+             files=files,
+@@ -146,7 +152,8 @@ async def stream_generator_wrapper(intent: str, project_id: str | None = None, m
+             token_usage={},
+             project_id=active_project_id,
+             retry_count=0,
+-            errors=[]
++            errors=[],
++            mcp_config=mcp_config if mcp_config else {}
+         )
+ 
+         skip_chroma = bool(project_id and files)
+@@ -176,6 +183,15 @@ async def stream_generator_wrapper(intent: str, project_id: str | None = None, m
+             # Check for cancellation
+             if task_manager.is_cancelled(active_project_id):
+                 print(f"[STREAM] Project {active_project_id} cancelled.")
++                if next_event_task and not next_event_task.done():
++                    next_event_task.cancel()
++                    try:
++                        await next_event_task
++                    except asyncio.CancelledError:
++                        print(f"[STREAM] Background task for {active_project_id} cancelled.")
++                    except Exception as e:
++                        print(f"[STREAM] Task cancellation error: {e}")
++                
+                 yield json.dumps({"type": "status", "name": "stopped", "content": "Process stopped by user.", "project_id": active_project_id}) + "\n"
+                 return
+ 
+@@ -250,13 +266,17 @@ async def stream_generator_wrapper(intent: str, project_id: str | None = None, m
+                     if node_name == "planner": next_node = "copywriter"
+                     elif node_name == "copywriter": next_node = "fetch_images"
+                     elif node_name == "fetch_images": next_node = "generator"
+-                    elif node_name == "generator": next_node = "linker"
+-                    elif node_name == "linker": next_node = "seo_specialist"
+-                    elif node_name == "seo_specialist": next_node = "validator"
+-                    elif node_name == "validator": next_node = "compiler"
++                    elif node_name == "generator": next_node = "ui_specialist"
++                    elif node_name == "ui_specialist": next_node = "seo_specialist"
++                    elif node_name == "seo_specialist": next_node = "linker"
++                    elif node_name == "linker": next_node = "validator"
++                    elif node_name == "validator": 
++                        if update.get("current_step") == "ui_test": next_node = "ui_test"
++                        else: next_node = "compiler"
+                     elif node_name == "compiler": 
+                         if "errors" in update and update["errors"]: next_node = "debugger"
+-                        else: next_node = "deployer"
++                        else: next_node = "ui_test"
++                    elif node_name == "ui_test": next_node = "deployer"
+                     elif node_name == "deployer": next_node = None
+                     elif node_name == "editor": next_node = "validator"
+                     elif node_name == "debugger": next_node = "linker"
+@@ -296,18 +316,27 @@ async def stream_generator_wrapper(intent: str, project_id: str | None = None, m
+         else:
+             reasoning = sanitized_result.get("reasoning", "")
+             plan_summary = sanitized_result.get("plan_summary", "Enhancing the project.")
+-            assistant_text = f"## ≡ƒºá Architect Reasoning\n{reasoning}\n\n## ≡ƒôï Technical Plan\n{plan_summary}\n\n"
++            assistant_text = f"## Architect Reasoning\n{reasoning}\n\n## Technical Plan\n{plan_summary}\n\n"
+             seo = sanitized_result.get("seo_report", {})
+             if seo:
+-                assistant_text += f"## ≡ƒÜÇ Performance & SEO\n- **SEO Score**: {seo.get('audit_report', {}).get('seo_score', 'N/A')}\n- **Accessibility**: {seo.get('audit_report', {}).get('a11y_score', 'N/A')}\n\n"
++                assistant_text += f"## Performance & SEO\n- **SEO Score**: {seo.get('audit_report', {}).get('seo_score', 'N/A')}\n- **Accessibility**: {seo.get('audit_report', {}).get('a11y_score', 'N/A')}\n\n"
++            
++            deployment_url = sanitized_result.get("deployment_url", "")
++            if deployment_url:
++                assistant_text += f"## Deployment Integration\n- **Live App**: [{deployment_url}]({deployment_url})\n\n"
++                
++            sb_config = sanitized_result.get("supabase_config", {})
++            if sb_config and sb_config.get("project_url"):
++                sb_url = sb_config.get("project_url")
++                assistant_text += f"## Database Integration\n- **Supabase Instance**: [{sb_url}]({sb_url})\n\n"
+             
+             usage = sanitized_result.get("token_usage", {})
+             if usage:
+                 rows = "\n".join([f"| {ag.capitalize()} | {cnt} |" for ag, cnt in usage.items()])
+                 total = sanitized_result.get('total_tokens', 0)
+                 calls = sanitized_result.get('model_calls', 0)
+-                avg = round(total / calls, 2) if calls > 0 else 0
+-                assistant_text += f"## ≡ƒôè Analysis Metrics\n| Metric | Value |\n| :--- | :--- |\n| **Gemini Hits** | `{calls}` |\n| **Avg Tokens/Hit** | `{avg}` |\n| **Total Cost (Est)** | `${round(total * 0.00000015, 6)}` |\n\n"
++                avg = round(total / calls, 1) if calls > 0 else 0
++                assistant_text += f"## Analysis Metrics\n| Metric | Value |\n| :--- | :--- |\n| **LLM Hits** | `{calls}` |\n| **Avg Tokens/Hit** | `{avg}` |\n| **Total Cost (Est)** | `${round(total * 0.00000015, 6)}` |\n\n"
+                 assistant_text += f"### Granular Usage\n| Agent | Tokens |\n| :--- | :--- |\n{rows}\n| **Total** | **{total}** |\n\n"
+             assistant_text += "I've updated your workspace. View the files and preview to see the results."
+ 
+diff --git a/configs/models.yaml b/configs/models.yaml
+index ba37bde..c4e4289 100644
+--- a/configs/models.yaml
++++ b/configs/models.yaml
+@@ -33,22 +33,22 @@
+ # ORIGINAL GEMINI MODELS (COMMENTED OUT FOR REFERENCE)
+ # ============================================================
+ models:
+-  planner: ollama:glm-5:cloud
+-  generator: ollama:glm-5:cloud
+-  editor: ollama:glm-5:cloud
++  planner: ollama:minimax-m2.5:cloud
++  generator: ollama:minimax-m2.5:cloud
++  editor: ollama:minimax-m2.5:cloud
+   linker: gemini-2.0-flash
+   assigner: gemini-2.0-flash
+-  backend_architect: ollama:glm-5:cloud
+-  react_specialist: ollama:glm-5:cloud
++  backend_architect: ollama:minimax-m2.5:cloud
++  react_specialist: ollama:minimax-m2.5:cloud
+   seeker: gemini-2.0-flash
+   chatter: gemini-2.0-flash
+-  debugger: ollama:glm-5:cloud
++  debugger: ollama:minimax-m2.5:cloud
+   copywriter: gemini-2.0-flash
+-  frontend_developer: ollama:glm-5:cloud
++  frontend_developer: ollama:minimax-m2.5:cloud
+   fetch_images: gemini-2.0-flash
+   image_generator: gemini-2.0-flash
+   router: gemini-2.0-flash
+   seo_specialist: gemini-2.0-flash
+-  ui_specialist: ollama:glm-5:cloud
++  ui_specialist: ollama:minimax-m2.5:cloud
+   validator: gemini-2.0-flash
+   guardrail: gemini-2.0-flash
+diff --git a/frontend/index.html b/frontend/index.html
+index a060881..b5ced89 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -991,6 +991,24 @@
+             }
+         }
+ 
++        async function stopGeneration() {
++            if (!currentProjectId) return;
++            console.log("≡ƒ¢æ Stopping project:", currentProjectId);
++            try {
++                const response = await fetch('/api/v1/stop/', {
++                    method: 'POST',
++                    headers: { 'Content-Type': 'application/json' },
++                    body: JSON.stringify({ project_id: currentProjectId })
++                });
++                const result = await response.json();
++                console.log("Stop Result:", result);
++                addMessage('system', "Generation stop signal sent.");
++            } catch (e) {
++                console.error("Stop Failed:", e);
++                addMessage('system', "Failed to stop: " + e.message, true);
++            }
++        }
++
+         function processGenerationResult(data) {
+             console.log("Γ£à Project Generated:", data);
+             currentFiles = data.files || {};
+@@ -1024,6 +1042,14 @@
+         }
+ 
+         function handleStreamChunk(chunk, thinkingId) {
++            // Set project ID immediately if we get it in any chunk
++            if (chunk.project_id && !currentProjectId) {
++                currentProjectId = chunk.project_id;
++                console.log(`[STREAM] Identified project_id: ${currentProjectId}`);
++                // Ensure stop button is visible once we have an ID
++                document.getElementById('btn-stop').classList.remove('hidden');
++            }
++
+             if (chunk.type === 'status') {
+                 updateLoaderText(chunk.content);
+                 updateThinkingStatus(thinkingId, chunk.content);
+@@ -1359,6 +1385,9 @@
+             const filesJson = JSON.stringify(sandpackFiles).replace(/</g, '\\u003c');
+             const depsJson = JSON.stringify(deps).replace(/</g, '\\u003c');
+ 
++            const template = sm._detectTemplate(currentFiles);
++            const entry = sm._detectEntry(currentFiles);
++
+             const moduleCode = [
+                 "import { loadSandpackClient } from 'https://esm.sh/@codesandbox/sandpack-client';",
+                 '(async function () {',
+@@ -1371,7 +1400,7 @@
+                 '    frame.style.display = "block";',
+                 '    await loadSandpackClient(',
+                 '      frame,',
+-                '      { files, dependencies, entry: "/src/index.js", template: "react" },',
++                '      { files, dependencies, entry: "' + entry + '", template: "' + template + '" },',
+                 '      { externalResources: ["https://cdn.tailwindcss.com"], showOpenInCodeSandbox: false, showErrorScreen: true, showLoadingScreen: true }',
+                 '    );',
+                 '  } catch (e) {',
+diff --git a/frontend/vfs.js b/frontend/vfs.js
+index cb9e489..dd60579 100644
+--- a/frontend/vfs.js
++++ b/frontend/vfs.js
+@@ -193,21 +193,24 @@ class SandpackManager {
+ 
+     _convertFiles(files) {
+         const sandpackFiles = {};
++        const template = this._detectTemplate(files);
+ 
+-        // Files to skip ΓÇö Vite/PostCSS configs that conflict with Sandpack's CRA bundler
+-        const skipFiles = new Set([
+-            'index.html', '/index.html',           // Vite root HTML (Sandpack uses /public/index.html)
++        // Files to skip when using 'react' (CRA) template
++        // Note: For Vite, we keep index.html in the root.
++        const craSkipFiles = new Set([
++            'index.html', '/index.html',
+             'vite.config.js', 'vite.config.ts',
+             'tailwind.config.js', 'tailwind.config.ts',
+             'postcss.config.js', 'postcss.config.cjs', 'postcss.config.mjs'
+         ]);
+ 
+-        // Patterns to skip ΓÇö server-side files and tests that crash the browser bundler
++        const skipFiles = (template === 'vite') ? new Set([]) : craSkipFiles;
++
+         const skipPatterns = [
+-            /^\/?services\//,          // Root /services/ dir (server-side code, NOT /src/services/)
+-            /^\/?server\//,            // Root /server/ dir
+-            /^\/?backend\//,           // Root /backend/ dir
+-            /\.(test|spec)\.(js|jsx|ts|tsx)$/,  // Test files
++            /^\/?services\//,
++            /^\/?server\//,
++            /^\/?backend\//,
++            /\.(test|spec)\.(js|jsx|ts|tsx)$/,
+         ];
+ 
+         for (const [path, data] of Object.entries(files)) {
+@@ -215,9 +218,8 @@ class SandpackManager {
+ 
+             const normalizedPath = path.startsWith('/') ? path : '/' + path;
+ 
+-            // Skip server-side files not under /src/
+             if (skipPatterns.some(p => p.test(normalizedPath))) {
+-                this._log(`Skipping non-client file: ${normalizedPath}`);
++                this._log(`Skipped server-side file: ${normalizedPath}`);
+                 continue;
+             }
+ 
+@@ -225,43 +227,20 @@ class SandpackManager {
+             sandpackFiles[normalizedPath] = { code: content };
+         }
+ 
+-        // Ensure /public/index.html exists (CRA environment requires it)
+-        if (!sandpackFiles['/public/index.html']) {
+-            sandpackFiles['/public/index.html'] = {
+-                code: [
+-                    '<!DOCTYPE html>',
+-                    '<html lang="en">',
+-                    '<head>',
+-                    '  <meta charset="UTF-8" />',
+-                    '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+-                    '  <title>Preview</title>',
+-                    '</head>',
+-                    '<body>',
+-                    '  <div id="root"></div>',
+-                    '</body>',
+-                    '</html>'
+-                ].join('\n')
+-            };
+-        }
+-
+-        if (!sandpackFiles['/src/index.js']) {
+-            if (sandpackFiles['/src/index.jsx']) {
+-                // Project uses /src/index.jsx (common React pattern)
+-                sandpackFiles['/src/index.js'] = {
+-                    code: '// CRA entry bridge ΓåÆ project entry\nimport "./index.jsx";\n'
++        // CRA Compatibility Layer
++        if (template === 'react') {
++            if (!sandpackFiles['/public/index.html']) {
++                sandpackFiles['/public/index.html'] = {
++                    code: '<!DOCTYPE html><html><body><div id="root"></div></body></html>'
+                 };
+-                this._log('Created bridge /src/index.js -> /src/index.jsx');
+-            } else if (sandpackFiles['/src/main.jsx']) {
+-                // Vite convention: src/main.jsx
+-                sandpackFiles['/src/index.js'] = {
+-                    code: '// CRA entry bridge ΓåÆ Vite entry\nimport "./main.jsx";\n'
+-                };
+-                this._log('Created bridge /src/index.js -> /src/main.jsx');
+-            } else if (sandpackFiles['/src/main.js']) {
+-                sandpackFiles['/src/index.js'] = {
+-                    code: '// CRA entry bridge ΓåÆ Vite entry\nimport "./main.js";\n'
+-                };
+-                this._log('Created bridge /src/index.js -> /src/main.js');
++            }
++            if (!sandpackFiles['/src/index.js']) {
++                const bridgeEntry = sandpackFiles['/src/main.jsx'] ? './main.jsx' :
++                    sandpackFiles['/src/index.jsx'] ? './index.jsx' :
++                        sandpackFiles['/src/App.jsx'] ? './App.jsx' : null;
++                if (bridgeEntry) {
++                    sandpackFiles['/src/index.js'] = { code: `import "${bridgeEntry}";` };
++                }
+             }
+         }
+ 
+@@ -270,42 +249,63 @@ class SandpackManager {
+ 
+     _extractDependencies(files) {
+         const raw = files['package.json'] || files['/package.json'];
+-        if (!raw) return { react: '^18.0.0', 'react-dom': '^18.0.0' };
++        const template = this._detectTemplate(files);
+ 
+-        try {
+-            const content = typeof raw === 'string' ? raw : (raw.content || raw.code || '');
+-            const pkg = JSON.parse(content);
+-            const deps = { ...(pkg.dependencies || {}) };
++        let deps = { react: '^18.0.0', 'react-dom': '^18.0.0' };
+ 
+-            // Ensure react and react-dom
+-            if (!deps['react']) deps['react'] = '^18.0.0';
+-            if (!deps['react-dom']) deps['react-dom'] = '^18.0.0';
++        if (raw) {
++            try {
++                const content = typeof raw === 'string' ? raw : (raw.content || raw.code || '');
++                const pkg = JSON.parse(content);
++                deps = { ...(pkg.dependencies || {}), ...deps };
++            } catch (e) {
++                this._log(`Warning: package.json parse failed.`);
++            }
++        }
+ 
+-            // Remove Vite-specific deps (Sandpack uses its own CRA bundler)
+-            delete deps['vite'];
+-            delete deps['@vitejs/plugin-react'];
+-            delete deps['@vitejs/plugin-react-swc'];
+-            delete deps['autoprefixer'];
+-            delete deps['postcss'];
+-            delete deps['tailwindcss'];
+-            delete deps['react-scripts'];
+-            delete deps['web-vitals'];
+-
+-            // Remove testing libraries
+-            Object.keys(deps).forEach(key => {
+-                if (key.startsWith('@testing-library/')) {
+-                    delete deps[key];
++        // Auto-inject common missing deps found in imports
++        const allCode = Object.values(files).map(f => typeof f === 'string' ? f : (f.content || '')).join('\n');
++        const autoDeps = {
++            'lucide-react': 'latest',
++            'framer-motion': 'latest',
++            'clsx': 'latest',
++            'tailwind-merge': 'latest',
++            'react-router-dom': 'latest'
++        };
++        for (const [name, version] of Object.entries(autoDeps)) {
++            if (allCode.includes(`from '${name}'`) || allCode.includes(`from "${name}"`)) {
++                if (!deps[name]) {
++                    this._log(`Auto-injecting dependency: ${name}`);
++                    deps[name] = version;
+                 }
+-            });
++            }
++        }
+ 
+-            return deps;
+-        } catch (e) {
+-            this._log(`Failed to parse package.json: ${e.message}`);
+-            return { react: '^18.0.0', 'react-dom': '^18.0.0' };
++        if (template === 'react') {
++            delete deps['vite'];
++            delete deps['@vitejs/plugin-react'];
+         }
++
++        return deps;
++    }
++
++    _detectTemplate(files) {
++        if (files['vite.config.js'] || files['/vite.config.js']) return 'vite';
++        return 'react';
+     }
+ 
+     _detectEntry(files) {
++        const paths = Object.keys(files).map(p => p.startsWith('/') ? p : '/' + p);
++        const template = this._detectTemplate(files);
++
++        if (template === 'vite') {
++            if (paths.includes('/src/main.jsx')) return '/src/main.jsx';
++            if (paths.includes('/src/main.js')) return '/src/main.js';
++            if (paths.includes('/src/index.jsx')) return '/src/index.jsx';
++            return '/src/main.jsx'; // Fallback
++        }
++
++        // CRA Template
+         return '/src/index.js';
+     }
+ 
+@@ -330,10 +330,11 @@ class SandpackManager {
+ 
+         const sandpackFiles = this._convertFiles(files);
+         const dependencies = this._extractDependencies(files);
++        const template = this._detectTemplate(files);
+         const entry = this._detectEntry(files);
+         const fileCount = Object.keys(sandpackFiles).length;
+ 
+-        this._log(`Creating preview (${fileCount} files, entry: ${entry})`);
++        this._log(`Creating preview (${fileCount} files, template: ${template}, entry: ${entry})`);
+         this._log(`Dependencies: ${Object.keys(dependencies).join(', ')}`);
+         this._log(`Files: ${Object.keys(sandpackFiles).join(', ')}`);
+ 
+@@ -343,7 +344,7 @@ class SandpackManager {
+                 files: sandpackFiles,
+                 dependencies,
+                 entry,
+-                template: 'react'
++                template
+             },
+             {
+                 externalResources: ['https://cdn.tailwindcss.com'],
+@@ -398,13 +399,14 @@ class SandpackManager {
+ 
+         const sandpackFiles = this._convertFiles(files);
+         const dependencies = this._extractDependencies(files);
++        const template = this._detectTemplate(files);
+         const entry = this._detectEntry(files);
+ 
+         this.client.updateSandbox({
+             files: sandpackFiles,
+             dependencies,
+             entry,
+-            template: 'react'
++            template
+         });
+ 
+         this._log(`Updated ${Object.keys(sandpackFiles).length} files in preview.`);
+diff --git a/graph/router.py b/graph/router.py
+index 4f976fb..97c5018 100644
+--- a/graph/router.py
++++ b/graph/router.py
+@@ -1,30 +1,20 @@
+ from typing import Literal
+ from .state import CodebaseState
+ 
+-def route_validator(state: CodebaseState) -> Literal["editor", "debugger", "compiler", "end"]:
++def route_validator(state: CodebaseState) -> Literal["editor", "debugger", "compiler", "ui_test"]:
+     """
+     Handle self-diagnosis loop with escalation strategy.
+-    Strategy:
+-    - 0-3 retries: Debugger (Surgical fix)
+-    - 4-15 retries: Editor (Deep rewrite/refactor)
+-    - >15 retries: End (Failsafe)
+     """
+     current_step = state.get("current_step", "")
+     retry_count = state.get("retry_count", 0)
+     
+-    # ============================================================
+-    # MODIFIED (VFS): Only check current_step, not diagnostic_report substring.
+-    # The old check `"fail" in diagnostic_report` caused false positives when
+-    # the validator returned "validation_complete" with a message containing "fail".
+-    # ============================================================
+-    # OLD: if current_step == "needs_fix" or "fail" in state.get("diagnostic_report", "").lower():
+     if current_step == "needs_fix":
+         if retry_count > 8:
+-            print("[STOP] Max retries (8) reached. Exiting validation loop to prevent crash.")
+-            return "end"
++            print("[STOP] Max retries (8) reached. Routing to UI Test Agent for final cleanup.")
++            return "ui_test"
+             
+         if retry_count > 2:
+-            print(f"[ESCALATE] Validation failed (Attempt {retry_count + 1}). Escalating to Editor for rewrite.")
++            print(f"[ESCALATE] Validation failed (Attempt {retry_count + 1}). Escalating to Editor.")
+             return "editor"
+ 
+         print(f"[RETRY] Validation failed (Attempt {retry_count + 1}). Routing to Debugger.")
+@@ -33,7 +23,7 @@ def route_validator(state: CodebaseState) -> Literal["editor", "debugger", "comp
+     print("[SUCCESS] Validation passed. Routing to Compiler.")
+     return "compiler"
+ 
+-def route_compiler(state: CodebaseState) -> Literal["debugger", "editor", "compiler", "end"]:
++def route_compiler(state: CodebaseState) -> Literal["debugger", "editor", "compiler", "ui_test"]:
+     """
+     Handle runtime compilation results with escalation.
+     """
+@@ -43,8 +33,8 @@ def route_compiler(state: CodebaseState) -> Literal["debugger", "editor", "compi
+     
+     if current_step == "build_error":
+         if retry_count > 15:
+-            print("[STOP] Compilation failed max retries (15). Exiting.")
+-            return "end"
++            print("[STOP] Compilation failed max retries (15). Final cleanup via UI Test Agent.")
++            return "ui_test"
+             
+         if retry_count > 3:
+             print(f"[ESCALATE] Compilation failed (Attempt {retry_count + 1}). Escalating to Editor.")
+@@ -59,6 +49,19 @@ def route_compiler(state: CodebaseState) -> Literal["debugger", "editor", "compi
+         return "compiler"
+ 
+     print("[SUCCESS] Runtime compilation passed. Finishing workflow.")
++    return "ui_test"
++
++def route_ui_test(state: CodebaseState) -> Literal["deployer", "end"]:
++    """
++    Final node before completion. Routes to deployer if MCP tools are configured.
++    """
++    mcp_config = state.get("mcp_config")
++    
++    if mcp_config:
++        print("[ROUTE] MCP Configuration found. Routing to Deployer.")
++        return "deployer"
++        
++    print("[FINAL] UI Test Agent complete. Project ready.")
+     return "end"
+ 
+ def route_request(state: CodebaseState) -> Literal["planner", "editor", "chatter"]:
+@@ -71,6 +74,7 @@ def route_request(state: CodebaseState) -> Literal["planner", "editor", "chatter
+         return "planner"
+         
+     return route
++
+ def route_safety(state: CodebaseState) -> Literal["router", "chatter"]:
+     """
+     Route based on guardrail check.
+@@ -103,14 +107,11 @@ def route_assignments(state: CodebaseState) -> Literal["credentials_agent", "rea
+         
+     return "seeker"
+ 
+-def route_editor(state: CodebaseState) -> Literal["linker", "end"]:
++def route_editor(state: CodebaseState) -> Literal["linker", "ui_test"]:
+     """
+     After editor completes, decide next step:
+     - If editor was invoked by validator/compiler (self-healing loop): go to linker for re-audit
+-    - If editor was invoked directly by user (edit request): go to END (skip full pipeline)
+-
+-    Detection: if diagnostic_report is non-empty, it means the validator/compiler
+-    found issues and invoked the editor. Otherwise it's a direct user edit.
++    - If editor was invoked directly by user (edit request): go to final UI test
+     """
+     diagnostic = state.get("diagnostic_report", "")
+     retry_count = state.get("retry_count", 0)
+@@ -119,8 +120,8 @@ def route_editor(state: CodebaseState) -> Literal["linker", "end"]:
+         print("[ROUTE] Editor invoked by self-healing loop. Routing to Linker for re-audit.")
+         return "linker"
+ 
+-    print("[ROUTE] Direct user edit completed. Finishing workflow (skip full pipeline).")
+-    return "end"
++    print("[ROUTE] Direct user edit completed. Final UI Quality Audit.")
++    return "ui_test"
+ 
+ 
+ def route_debugger(state: CodebaseState) -> Literal["linker", "compiler"]:
+diff --git a/graph/state.py b/graph/state.py
+index 7537264..e07d897 100644
+--- a/graph/state.py
++++ b/graph/state.py
+@@ -41,3 +41,6 @@ class CodebaseState(TypedDict):
+     attempted_fixes: List[str] # Track attempted fixes to avoid loops
+     proposed_patches: List[Dict[str, Any]] # Structured patches waiting for validation
+     compile_phase: Optional[Literal["install", "build", "dev_check", "test", "complete"]] # Track build progress
++    mcp_config: Optional[Dict[str, Any]] # Configuration for MCP servers/tools
++    deployment_url: Optional[str] # URL of the deployed project
++    supabase_config: Optional[Dict[str, Any]] # Configuration for provisioned Supabase
+diff --git a/graph/workflow.py b/graph/workflow.py
+index 8befa1a..4b32057 100644
+--- a/graph/workflow.py
++++ b/graph/workflow.py
+@@ -18,7 +18,9 @@ from agents.ui_specialist.agent import run_ui_specialist
+ from agents.compiler.agent import run_compiler
+ from agents.debugger.agent import run_debugger
+ from agents.chatter.agent import run_chatter
+-from .router import route_request, route_validator, route_assignments, route_compiler, route_debugger, route_editor, route_safety
++from agents.ui_test_agent.agent import run_ui_test_agent
++from agents.deployer.agent import run_deployer
++from .router import route_request, route_validator, route_assignments, route_compiler, route_debugger, route_editor, route_safety, route_ui_test
+ 
+ # ============================================================
+ # LANGSMITH TRACING INTEGRATION - ADDED
+@@ -59,6 +61,8 @@ def create_workflow(entry_point: str = "router"):
+     workflow.add_node("debugger", run_debugger)
+     workflow.add_node("chatter", run_chatter)
+     workflow.add_node("guardrail", run_guardrail)
++    workflow.add_node("ui_test", run_ui_test_agent)
++    workflow.add_node("deployer", run_deployer)
+     
+     # Advanced Capability Nodes
+     workflow.add_node("credentials_agent", run_credentials_agent)
+@@ -119,8 +123,8 @@ def create_workflow(entry_point: str = "router"):
+         {
+             "editor": "editor",
+             "debugger": "debugger",
+-            "compiler": "compiler", # Update routing
+-            "end": END
++            "compiler": "compiler",
++            "ui_test": "ui_test"
+         }
+     )
+ 
+@@ -129,10 +133,10 @@ def create_workflow(entry_point: str = "router"):
+         "compiler",
+         route_compiler,
+         {
+-            "debugger": "debugger", # Build failed -> Debug
+-            "editor": "editor",     # Escalation -> Rewrite
+-            "compiler": "compiler", # Next Phase
+-            "end": END              # Everything passed -> Done
++            "debugger": "debugger",
++            "editor": "editor",
++            "compiler": "compiler",
++            "ui_test": "ui_test"
+         }
+     )
+     
+@@ -151,10 +155,20 @@ def create_workflow(entry_point: str = "router"):
+         "editor",
+         route_editor,
+         {
+-            "linker": "linker",  # Self-healing: re-audit after fix
+-            "end": END           # Direct edit: done
++            "linker": "linker",
++            "ui_test": "ui_test"
+         }
+     )
++    
++    workflow.add_conditional_edges(
++        "ui_test",
++        route_ui_test,
++        {
++            "deployer": "deployer",
++            "end": END
++        }
++    )
++    workflow.add_edge("deployer", END)
+     workflow.add_edge("chatter", END)
+ 
+     # ============================================================
+@@ -209,6 +223,7 @@ async def create_workflow_with_memory(entry_point: str = "router"):
+             pass
+     """
+     from utils.db import get_checkpointer
++    from langgraph.graph import StateGraph, END
+ 
+     # Get checkpointer instance
+     checkpointer = await get_checkpointer()
+@@ -235,6 +250,8 @@ async def create_workflow_with_memory(entry_point: str = "router"):
+     workflow.add_node("chatter", run_chatter)
+     workflow.add_node("credentials_agent", run_credentials_agent)
+     workflow.add_node("react_specialist", run_react_specialist)
++    workflow.add_node("ui_test", run_ui_test_agent)
++    workflow.add_node("deployer", run_deployer)
+ 
+     # Set entry point
+     # If starting fresh, go through guardrail. If resuming at a specific point, use that.
+@@ -291,7 +308,7 @@ async def create_workflow_with_memory(entry_point: str = "router"):
+             "editor": "editor",
+             "debugger": "debugger",
+             "compiler": "compiler",
+-            "end": END
++            "ui_test": "ui_test"
+         }
+     )
+ 
+@@ -302,7 +319,7 @@ async def create_workflow_with_memory(entry_point: str = "router"):
+             "debugger": "debugger",
+             "editor": "editor",
+             "compiler": "compiler",
+-            "end": END
++            "ui_test": "ui_test"
+         }
+     )
+ 
+@@ -321,9 +338,19 @@ async def create_workflow_with_memory(entry_point: str = "router"):
+         route_editor,
+         {
+             "linker": "linker",
++            "ui_test": "ui_test"
++        }
++    )
++
++    workflow.add_conditional_edges(
++        "ui_test",
++        route_ui_test,
++        {
++            "deployer": "deployer",
+             "end": END
+         }
+     )
++    workflow.add_edge("deployer", END)
+     workflow.add_edge("chatter", END)
+ 
+     # ============================================================
+diff --git a/run_server_v3.py b/run_server_v3.py
+index 1d35958..3a4a1c2 100644
+--- a/run_server_v3.py
++++ b/run_server_v3.py
+@@ -6,7 +6,7 @@ from utils.loop_fix import get_selector_loop_factory, enforce_selector_policy
+ 
+ enforce_selector_policy()
+ 
+-sys.path.append(os.getcwd())
++sys.path.insert(0, os.getcwd())
+ 
+ def start_server():
+     """
+diff --git a/utils/llm.py b/utils/llm.py
+index a8e501e..86cc27d 100644
+--- a/utils/llm.py
++++ b/utils/llm.py
+@@ -105,6 +105,18 @@ def get_llm(model_name: Optional[str] = None, api_key: Optional[str] = None, tem
+             num_thread=8
+         )
+     
++    if target_model.startswith("zai:"):
++        model = target_model.replace("zai:", "")
++        key = api_key or os.environ.get("ZAI_API_KEY")
++        base_url = os.environ.get("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4/")
++        print(f"[LLM] Initializing Z.AI model '{model}' at {base_url}")
++        return ChatOpenAI(
++            model=model,
++            api_key=key,
++            base_url=base_url,
++            temperature=temperature
++        )
++    
+     if target_model.startswith("openai:"):
+         model = target_model.replace("openai:", "")
+         key = api_key or os.environ.get("OPENAI_API_KEY")
+@@ -159,10 +171,10 @@ async def resilient_call(func, messages: List[BaseMessage], agent_name: str = "u
+     google_keys = get_api_keys("google")
+     groq_keys = get_api_keys("groq")
+     
+-    # Tiered Fallback Sequence
++    # Tiered Fallback Sequence (Ollama + Gemini optimized)
+     model_sequence = [
+-        config.get(agent_name, "ollama:glm-5:cloud"),
+-        "ollama:glm-5:cloud",
++        config.get(agent_name, "ollama:minimax-m2.5:cloud"),
++        "ollama:minimax-m2.5:cloud",
+         "gemini-2.0-flash",
+         "llama-3.3-70b-versatile"
+     ]
+@@ -174,7 +186,11 @@ async def resilient_call(func, messages: List[BaseMessage], agent_name: str = "u
+         # Determine provider keys
+         if model.startswith("ollama:"):
+             provider = "ollama"
+-            keys_to_try = ["NO_KEY_NEEDED"] # Ollama works via base_url
++            keys_to_try = ["NO_KEY_NEEDED"]
++        elif model.startswith("zai:"):
++            provider = "zai"
++            key = os.environ.get("ZAI_API_KEY")
++            keys_to_try = [key] if key else []
+         elif model.startswith("openai:"):
+             provider = "openai"
+             keys_to_try = get_api_keys("openai")
+@@ -186,7 +202,7 @@ async def resilient_call(func, messages: List[BaseMessage], agent_name: str = "u
+         
+         for key in keys_to_try:
+             key_hint = f"{key[:8]}..." if key != "NO_KEY_NEEDED" else "N/A"
+-            # print(f"\n[RELIANCE] Agent '{agent_name}' calling {model} using key {key_hint}")
++            print(f"\n[LLM CALL] Agent: {agent_name} -> Model: {model} (Key: {key_hint})")
+             
+             try:
+                 # Initialize LLM
